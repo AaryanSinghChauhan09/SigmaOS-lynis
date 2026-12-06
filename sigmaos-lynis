@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# sigmaos-lynis — Lynis security audit runner for SigmaOS.
+# Runs lynis(8) audits, parses the report, and surfaces hardening suggestions.
+# Inspired by `lynis audit system`, Ubuntu Security Center, and OpenSCAP.
+#
+# Commands:
+#   sigmaos-lynis audit [--quick]   Run audit (default quick profile)
+#   sigmaos-lynis report [FILE]     Show last report summary
+#   sigmaos-lynis suggestions       Pending hardening suggestions
+#   sigmaos-lynis history           List past report files
+#   -h, --help                      Show this help
+#
+# Exit code: 0 ok, 1 usage, 2 lynis missing.
+
+set -u
+PROG="sigmaos-lynis"
+LYNIS="${SIGMAOS_LYNIS:-lynis}"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+LOG_DIR="${SIGMAOS_LYNIS_LOG_DIR:-/var/log/lynis}"
+REPORT_DIR="${SIGMAOS_LYNIS_REPORT_DIR:-/var/log/lynis}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  audit [--quick|--full]   Run lynis audit (default: quick suggestions only)
+  report [FILE]            Summarize last (or given) report.log
+  suggestions              Extract 'suggestion' lines from last report
+  history                  List stored report files
+  -h, --help               Show this help
+EOF
+}
+
+have_lynis() {
+    command -v "$LYNIS" >/dev/null 2>&1 || {
+        echo "$PROG: lynis not installed (AUR: lynis / community)" >&2; return 2; }
+}
+
+latest_report() {
+    ls -t "$REPORT_DIR"/report.log "$LOG_DIR"/report.log 2>/dev/null | head -1
+}
+
+cmd_audit() {
+    have_lynis || return 2
+    local profile="audit system --quick"
+    [[ "${1:-}" == "--full" ]] && profile="audit system"
+    echo "$PROG: running lynis ($profile) — may take a few minutes"
+    $SUDO "$LYNIS" $profile 2>&1 | tail -40
+    local rep; rep=$(latest_report)
+    [[ -n "$rep" ]] && echo "Report: $rep"
+}
+
+cmd_report() {
+    local rep="${1:-$(latest_report)}"
+    [[ -n "$rep" && -f "$rep" ]] || { echo "$PROG: no report found (run: $PROG audit)" >&2; return 1; }
+    echo "== Lynis report: $rep =="
+    grep -E '^(hardening_index|tests_performed|warning|suggestion)' "$rep" 2>/dev/null | head -10
+    echo
+    echo "== Tests performed =="
+    grep -c '^test:' "$rep" 2>/dev/null | xargs -I{} echo "  {} tests"
+    grep -c '^warning' "$rep" 2>/dev/null | xargs -I{} echo "  {} warnings"
+    grep -c '^suggestion' "$rep" 2>/dev/null | xargs -I{} echo "  {} suggestions"
+}
+
+cmd_suggestions() {
+    local rep="${1:-$(latest_report)}"
+    [[ -n "$rep" && -f "$rep" ]] || { echo "$PROG: no report found (run: $PROG audit)" >&2; return 1; }
+    grep '^suggestion' "$rep" 2>/dev/null | sed 's/^suggestion\[\?[0-9]*\]\?: //' | head -30
+}
+
+cmd_history() {
+    ls -lt "$REPORT_DIR"/report*.log "$LOG_DIR"/*.log 2>/dev/null | head -10
+}
+
+case "${1:-audit}" in
+    audit)       shift; cmd_audit "$@" ;;
+    report)      shift; cmd_report "$@" ;;
+    suggestions) shift; cmd_suggestions "$@" ;;
+    history)     cmd_history ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")          cmd_audit ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
