@@ -1,6 +1,6 @@
 ---
 name: sigmaos-lynis-maintenance
-description: Maintain SigmaOS-lynis (sigmaos): Lynis audit runner — report/suggestions/history.
+description: "Maintain SigmaOS-lynis (sigmaos): Lynis audit runner — report/suggestions/history."
 ---
 
 # SigmaOS-lynis Maintenance & Parity Skill
